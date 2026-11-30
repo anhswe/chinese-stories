@@ -1,5 +1,7 @@
 const STORAGE_KEY = "muc-stories-v1";
 const SEEDED_KEY = "muc-seeded-v1";
+const SHARED_API =
+  location.protocol === "file:" ? "http://127.0.0.1:8765/api/stories" : "/api/stories";
 
 const HSK_LEVELS = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 
@@ -21,6 +23,8 @@ let confirmDelete = false;
 let activeRoute = "";
 let libraryHash = "#/";
 let showPinyin = localStorage.getItem("muc-pinyin") !== "0";
+let storyCache = [];
+let usingSharedFile = false;
 
 function cover(svg) {
   return `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(svg)))}`;
@@ -63,21 +67,72 @@ function samples() {
   ];
 }
 
-function loadStories() {
-  let stories = [];
+function readLocalStories() {
   try {
     const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
-    if (Array.isArray(parsed)) stories = parsed.filter(isStory);
+    if (Array.isArray(parsed)) return parsed.filter(isStory);
   } catch {
-    stories = [];
+    return [];
   }
-  if (!localStorage.getItem(SEEDED_KEY)) {
+  return [];
+}
+
+function rememberLocal(stories) {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(stories));
+  localStorage.setItem(SEEDED_KEY, "1");
+}
+
+function loadStories() {
+  let stories = usingSharedFile ? storyCache : readLocalStories();
+  if (!usingSharedFile && !localStorage.getItem(SEEDED_KEY)) {
     const known = new Set(stories.map((story) => story.id));
     stories = [...samples().filter((story) => !known.has(story.id)), ...stories];
-    persist(stories);
-    localStorage.setItem(SEEDED_KEY, "1");
+    rememberLocal(stories);
   }
-  return stories.sort((a, b) => b.createdAt - a.createdAt);
+  return [...stories].sort((a, b) => b.createdAt - a.createdAt);
+}
+
+async function saveShared(stories) {
+  const response = await fetch(SHARED_API, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ stories }),
+  });
+  if (!response.ok) throw new Error("save");
+}
+
+async function connectSharedStories() {
+  let response;
+  try {
+    response = await fetch(SHARED_API, { cache: "no-store" });
+  } catch {
+    return;
+  }
+  if (!response.ok) return;
+  const data = await response.json();
+  const local = readLocalStories();
+  let remote = data?.stories;
+  if (!Array.isArray(remote)) {
+    const known = new Set();
+    remote = [];
+    for (const story of [...samples(), ...local]) {
+      if (known.has(story.id)) continue;
+      known.add(story.id);
+      remote.push(story);
+    }
+    await saveShared(remote);
+  } else if (!localStorage.getItem("muc-shared-migrated")) {
+    const known = new Set(remote.map((story) => story.id));
+    const extras = local.filter((story) => !known.has(story.id));
+    if (extras.length) {
+      remote = [...remote, ...extras];
+      await saveShared(remote);
+    }
+  }
+  localStorage.setItem("muc-shared-migrated", "1");
+  storyCache = remote.filter(isStory);
+  rememberLocal(storyCache);
+  usingSharedFile = true;
 }
 
 function isStory(story) {
@@ -90,7 +145,14 @@ function isStory(story) {
 }
 
 function persist(stories) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(stories));
+  const next = stories.filter(isStory);
+  if (usingSharedFile) {
+    storyCache = next;
+    rememberLocal(next);
+    return saveShared(next);
+  }
+  rememberLocal(next);
+  return Promise.resolve();
 }
 
 function esc(value) {
@@ -399,7 +461,11 @@ function library(stories, filtered, hsk, topic) {
     </div>
     <p class="count-line">${filtered.length} truyện</p>
     ${list}
-    <p class="storage-note">Truyện nằm trong trình duyệt này. Xoá dữ liệu trang là mất truyện.</p>
+    <p class="storage-note">${
+      usingSharedFile
+        ? "Mọi trình duyệt mở trang này đều thấy cùng thư viện."
+        : "Chưa nối được file dùng chung. Truyện mới chỉ thấy trong trình duyệt này."
+    }</p>
   </section>`;
 }
 
@@ -449,9 +515,16 @@ function bindReader(story) {
       return;
     }
     const next = loadStories().filter((item) => item.id !== story.id);
-    persist(next);
-    confirmDelete = false;
-    location.hash = "#/";
+    persist(next)
+      .then(() => {
+        confirmDelete = false;
+        location.hash = "#/";
+      })
+      .catch(() => {
+        confirmDelete = false;
+        const note = document.querySelector(".storage-note");
+        if (note) note.textContent = "Không lưu được vào file dùng chung. Hãy thử lại.";
+      });
   });
 }
 
@@ -570,7 +643,7 @@ function bindComposer(editing) {
   });
   drop.addEventListener("drop", (event) => takeFile(event.dataTransfer.files[0]));
 
-  form.addEventListener("submit", (event) => {
+  form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const title = document.getElementById("title").value.trim();
     const minutes = Number(document.getElementById("minutes").value);
@@ -601,9 +674,9 @@ function bindComposer(editing) {
       createdAt: editing?.createdAt || Date.now(),
     };
     try {
-      persist([story, ...stories]);
+      await persist([story, ...stories]);
     } catch {
-      showError("form-error", "Trình duyệt không còn chỗ lưu. Hãy dùng ảnh nhỏ hơn hoặc xoá bớt truyện.");
+      showError("form-error", "Không lưu được. Ảnh có thể quá lớn, hoặc server trên máy chưa chạy.");
       return;
     }
     pendingImage = null;
@@ -671,8 +744,10 @@ function boot() {
     window.open(url, "_blank", "noopener");
   });
   syncPinyinToggle();
-  if (!location.hash) location.hash = "#/";
-  else render();
+  connectSharedStories().finally(() => {
+    if (!location.hash) location.hash = "#/";
+    else render();
+  });
 }
 
 window.addEventListener("hashchange", render);
