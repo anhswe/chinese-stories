@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mực — truyện tiếng Trung</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:ital,wght@0,400;0,500;0,600;1,400&family=Fraunces:ital,opsz,wght@0,9..144,560;1,9..144,560&family=Noto+Serif:ital,wght@0,500;0,600&family=Noto+Serif+SC:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip" href="#main">Tới nội dung</a>
+  <header class="site-header">
+    <div class="wrap header-bar">
+      <a class="wordmark" href="#/">Mực</a>
+      <nav class="nav" aria-label="Chính">
+        <button class="pinyin-toggle" id="pinyin-toggle" type="button" aria-pressed="true">Pinyin</button>
+        <a href="#/" data-nav="library">Thư viện</a>
+        <a href="#/new" data-nav="write">Viết truyện</a>
+      </nav>
+    </div>
+  </header>
+  <main id="main" class="wrap" tabindex="-1"></main>
+  <div id="lookup" class="lookup" hidden role="dialog" aria-labelledby="lookup-word">
+    <p class="lookup-word" id="lookup-word" lang="zh-Hans"></p>
+    <p class="lookup-py" id="lookup-py"></p>
+    <p class="lookup-vi" id="lookup-vi"></p>
+    <div class="lookup-actions">
+      <a class="button" id="lookup-google" href="https://www.google.com/search?q=" target="_blank" rel="noopener">Chép và mở Google</a>
+      <button class="text" type="button" id="lookup-close">Đóng</button>
+    </div>
+  </div>
+  <script src="vendor/pinyin-pro.js?v=5"></script>
+  <script src="app.js?v=5"></script>
+</body>
+</html>
